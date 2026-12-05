@@ -1,3 +1,5 @@
+import json
+import os
 import pyttsx3
 import webbrowser
 import datetime
@@ -12,6 +14,20 @@ recognizer = sr.Recognizer()
 SAMPLE_RATE = 16000
 SYSTEM = "Tum RII ho, ek friendly personal assistant. Hinglish mein chhote, simple jawab do (2-3 sentences)."
 history = []
+
+MEMORY_FILE = "memory.json"
+
+def load_memory():
+    if os.path.exists(MEMORY_FILE):
+        with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return []
+
+def save_memory(facts):
+    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(facts, f, ensure_ascii=False, indent=2)
+
+memory = load_memory()
 
 def speak(text):
     print("RII:", text)
@@ -36,9 +52,12 @@ def listen(seconds=5):
 
 def ask_ai(question):
     history.append({"role": "user", "content": question})
+    system = SYSTEM
+    if memory:
+        system += " User ke baare mein ye baatein yaad rakho: " + "; ".join(memory)
     response = ollama.chat(
         model="llama3.2",
-        messages=[{"role": "system", "content": SYSTEM}] + history,
+        messages=[{"role": "system", "content": system}] + history,
     )
     answer = response["message"]["content"]
     history.append({"role": "assistant", "content": answer})
@@ -60,7 +79,30 @@ while True:
         speak("Mujhe kuch sunai nahi diya, dobara try karo.")
         continue
 
-    if "time" in cmd:
+    # --- Memory commands ---
+    if cmd.startswith("remember") or cmd.startswith("yaad rakho"):
+        fact = cmd.replace("remember", "", 1).replace("yaad rakho", "", 1).strip()
+        memory.append(fact)
+        save_memory(memory)
+        speak("Theek hai, yaad rakh liya.")
+    elif cmd.startswith("my name is"):
+        fact = cmd.strip()
+        memory.append(fact)
+        save_memory(memory)
+        speak("Theek hai, tumhara naam yaad rakh liya.")
+    elif ("what do you remember" in cmd or "what do you remind" in cmd
+          or "what do you member" in cmd or "kya yaad hai" in cmd):
+        if memory:
+            speak("Mujhe ye yaad hai: " + ". ".join(memory))
+        else:
+            speak("Abhi mujhe kuch yaad nahi hai.")
+    elif "forget everything" in cmd or "sab bhool jao" in cmd:
+        memory.clear()
+        save_memory(memory)
+        speak("Maine sab bhula diya.")
+
+    # --- Fixed commands ---
+    elif "time" in cmd:
         speak(datetime.datetime.now().strftime("Abhi %I:%M %p hua hai"))
     elif "youtube" in cmd:
         webbrowser.open("https://youtube.com")
@@ -76,6 +118,8 @@ while True:
     elif "exit" in cmd or "bye" in cmd:
         speak("Bye!")
         break
+
+    # --- Baaki sab AI ke paas ---
     else:
         try:
             speak(ask_ai(cmd))
